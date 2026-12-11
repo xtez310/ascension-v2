@@ -1,0 +1,78 @@
+name: Build Ascension V2 Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract project
+        run: |
+          mkdir -p /tmp/ascension
+          unzip -o Ascension_V2_Project_Files.zip -d /tmp/ascension
+          DIR=$(find /tmp/ascension -name project.godot -printf '%h\n' | head -1)
+          test -n "$DIR" || { echo "project.godot missing"; exit 1; }
+          cp -a "$DIR"/. .
+          test -f export_presets.cfg || { echo "export_presets.cfg missing"; exit 1; }
+
+      - name: Configure Android SDK
+        run: |
+          export ANDROID_HOME=/usr/lib/android-sdk
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          test -f "$ANDROID_HOME/build-tools/33.0.2/apksigner"
+          test -f "$ANDROID_HOME/platform-tools/adb"
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Verify templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
+          ln -s /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/4.3.stable"
+          cp -n /root/.config/godot/editor_settings-4*.tres "$HOME/.config/godot/" || true
+          ls "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+      - name: Enable ETC2 ASTC
+        run: |
+          sed -i '/textures\/vram_compression\/import_etc2_astc/d' project.godot
+          grep -q '^\[rendering\]' project.godot || printf '\n[rendering]\n' >> project.godot
+          sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
+
+      - name: Import project
+        run: godot --headless --editor --path . --quit
+
+      - name: Export APK
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/AscensionV2.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ascension-V2-Android-APK
+          path: build/AscensionV2.apk
+          if-no-files-found: error
+          
