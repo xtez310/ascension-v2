@@ -17,7 +17,7 @@ jobs:
       - name: Extract project
         run: |
           mkdir -p /tmp/ascension
-          unzip -o ascension13.zip -d /tmp/ascension
+          unzip -o ascension14.zip -d /tmp/ascension
           DIR=$(find /tmp/ascension -name project.godot -printf '%h\n' | head -1)
           test -n "$DIR" || { echo "project.godot missing"; exit 1; }
           cp -a "$DIR"/. .
